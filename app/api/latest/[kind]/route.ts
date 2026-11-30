@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { getLatest, isEntityKind } from "@/lib/history";
+import { serverError } from "@/lib/api";
+import { getLatest } from "@/lib/history";
+import { isEntityKind } from "@/lib/history-shared";
 
 export async function GET(
   _req: Request,
@@ -12,10 +14,8 @@ export async function GET(
   }
 
   try {
-    const readings = await getLatest(kind);
-
     return NextResponse.json(
-      { kind, readings },
+      { kind, readings: await getLatest(kind) },
       {
         headers: {
           "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300",
@@ -23,10 +23,6 @@ export async function GET(
       },
     );
   } catch (error) {
-    console.error(error);
-    return NextResponse.json(
-      { error: "Failed to load readings" },
-      { status: 500 },
-    );
+    return serverError("Failed to load readings", error);
   }
 }

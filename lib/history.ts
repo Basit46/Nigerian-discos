@@ -2,54 +2,80 @@ import type { Model, PipelineStage } from "mongoose";
 import { connectDB } from "@/lib/db";
 import Reading from "@/lib/models/Reading";
 import GencoReading from "@/lib/models/GencoReading";
-
-export const ENTITY_KINDS = ["disco", "genco"] as const;
-export type EntityKind = (typeof ENTITY_KINDS)[number];
-
-type Unit = "minute" | "hour" | "day";
-
-const RANGES = {
-  "24h": { ms: 864e5, unit: "minute", binSize: 30 },
-  "7d": { ms: 7 * 864e5, unit: "hour", binSize: 1 },
-  "30d": { ms: 30 * 864e5, unit: "hour", binSize: 6 },
-  "90d": { ms: 90 * 864e5, unit: "day", binSize: 1 },
-  "1y": { ms: 365 * 864e5, unit: "day", binSize: 1 },
-} as const satisfies Record<
-  string,
-  { ms: number; unit: Unit; binSize: number }
->;
-
-export type HistoryRange = keyof typeof RANGES;
-export const HISTORY_RANGES = Object.keys(RANGES) as HistoryRange[];
-
-export const TIMEZONE = "Africa/Lagos";
-
-export type HistoryPoint = {
-  t: string;
-  avg: number;
-  min: number;
-  max: number;
-  samples: number;
-};
-
-export type LatestReading = {
-  name: string;
-  loadMw: number;
-  fetchedAt: string;
-};
+import {
+  RANGES,
+  TIMEZONE,
+  type EntityKind,
+  type HistoryPoint,
+  type HistoryRange,
+  type LatestReading,
+} from "@/lib/history-shared";
 
 const source: Record<EntityKind, { model: Model<unknown>; field: string }> = {
   disco: { model: Reading, field: "disco" },
   genco: { model: GencoReading, field: "genco" },
 };
 
+type BucketRow = {
+  _id: { name: string; t: Date };
+  avg: number;
+  min: number;
+  max: number;
+  samples: number;
+};
+
 const round = (value: number) => Math.round(value * 100) / 100;
 
-export const isEntityKind = (value: unknown): value is EntityKind =>
-  ENTITY_KINDS.includes(value as EntityKind);
+const toPoint = ({ _id, avg, min, max, samples }: BucketRow): HistoryPoint => ({
+  t: _id.t.toISOString(),
+  avg: round(avg),
+  min: round(min),
+  max: round(max),
+  samples,
+});
 
-export const isHistoryRange = (value: unknown): value is HistoryRange =>
-  typeof value === "string" && Object.hasOwn(RANGES, value);
+async function aggregateBuckets(
+  kind: EntityKind,
+  range: HistoryRange,
+  now: Date,
+  name?: string,
+): Promise<BucketRow[]> {
+  await connectDB();
+
+  const { model, field } = source[kind];
+  const { ms, unit, binSize } = RANGES[range];
+
+  const pipeline: PipelineStage[] = [
+    {
+      $match: {
+        ...(name === undefined ? {} : { [field]: name }),
+        fetchedAt: { $gte: new Date(now.getTime() - ms), $lte: now },
+      },
+    },
+    {
+      $group: {
+        _id: {
+          name: "$" + field,
+          t: {
+            $dateTrunc: {
+              date: "$fetchedAt",
+              unit,
+              binSize,
+              timezone: TIMEZONE,
+            },
+          },
+        },
+        avg: { $avg: "$loadMw" },
+        min: { $min: "$loadMw" },
+        max: { $max: "$loadMw" },
+        samples: { $sum: 1 },
+      },
+    },
+    { $sort: { "_id.t": 1 } },
+  ];
+
+  return model.aggregate<BucketRow>(pipeline);
+}
 
 export async function resolveName(
   kind: EntityKind,
@@ -72,47 +98,21 @@ export async function getHistory(
   range: HistoryRange,
   now = new Date(),
 ): Promise<HistoryPoint[]> {
-  await connectDB();
+  const rows = await aggregateBuckets(kind, range, now, name);
+  return rows.map(toPoint);
+}
 
-  const { model, field } = source[kind];
-  const { ms, unit, binSize } = RANGES[range];
+export async function getHistoryForAll(
+  kind: EntityKind,
+  range: HistoryRange,
+  now = new Date(),
+): Promise<Record<string, HistoryPoint[]>> {
+  const rows = await aggregateBuckets(kind, range, now);
 
-  const pipeline: PipelineStage[] = [
-    {
-      $match: {
-        [field]: name,
-        fetchedAt: { $gte: new Date(now.getTime() - ms), $lte: now },
-      },
-    },
-    {
-      $group: {
-        _id: {
-          $dateTrunc: { date: "$fetchedAt", unit, binSize, timezone: TIMEZONE },
-        },
-        avg: { $avg: "$loadMw" },
-        min: { $min: "$loadMw" },
-        max: { $max: "$loadMw" },
-        samples: { $sum: 1 },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ];
-
-  const rows = await model.aggregate<{
-    _id: Date;
-    avg: number;
-    min: number;
-    max: number;
-    samples: number;
-  }>(pipeline);
-
-  return rows.map(({ _id, avg, min, max, samples }) => ({
-    t: _id.toISOString(),
-    avg: round(avg),
-    min: round(min),
-    max: round(max),
-    samples,
-  }));
+  return rows.reduce<Record<string, HistoryPoint[]>>((series, row) => {
+    (series[row._id.name] ??= []).push(toPoint(row));
+    return series;
+  }, {});
 }
 
 export async function getLatest(kind: EntityKind): Promise<LatestReading[]> {
