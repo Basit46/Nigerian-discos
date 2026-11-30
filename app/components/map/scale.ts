@@ -1,4 +1,10 @@
+export type Shading = "disco" | "load";
+
 export const NO_SUPPLY_COLOR = "#d1d5db";
+
+export const NO_SUPPLY_PATTERN = "no-supply-hatch";
+
+export const NO_SUPPLY_FILL = `url(#${NO_SUPPLY_PATTERN})`;
 
 export const LOAD_BANDS = [
   { min: 0, label: "<100", color: "#fde68a" },
@@ -8,7 +14,14 @@ export const LOAD_BANDS = [
   { min: 550, label: "550+", color: "#7f1d1d" },
 ] as const;
 
+export const STRENGTH_RANGE = [0.2, 0.8] as const;
+
 export const loadColor = (mw: number) =>
   mw <= 0
     ? NO_SUPPLY_COLOR
     : LOAD_BANDS.findLast((band) => mw >= band.min)!.color;
+
+export const loadStrength = (mw: number, peak: number) => {
+  const [min, max] = STRENGTH_RANGE;
+  return peak > 0 ? min + (max - min) * Math.min(mw / peak, 1) : min;
+};
