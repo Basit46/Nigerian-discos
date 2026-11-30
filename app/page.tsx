@@ -15,6 +15,7 @@ import { sumSeries } from "@/lib/stats";
 import { Skeleton } from "@/components/ui/skeleton";
 import Sparkline from "./components/Sparkline";
 import { Card, LiveDot, PanelShell } from "./components/Panel";
+import SectionNav from "./components/SectionNav";
 
 const Home = () => {
   const { data = [], isLoading, dataUpdatedAt } = useGetDiscos();
@@ -47,6 +48,10 @@ const Home = () => {
             : "Connecting to the national grid"}
         </p>
       </header>
+
+      <div className="mt-5">
+        <SectionNav />
+      </div>
 
       <Card className="mt-6">
         <p className="text-[11px] uppercase tracking-wider text-gray-500">

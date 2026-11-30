@@ -6,6 +6,7 @@ import type {
   HistoryRange,
   HistoryResponse,
   HistorySeriesResponse,
+  LatestReading,
 } from "@/lib/history-shared";
 
 const LIVE_REFETCH_MS = 5 * 60 * 1000;
@@ -67,6 +68,17 @@ export const useHistorySeries = (kind: EntityKind, range: HistoryRange) => {
         `/api/history/${kind}`,
         { params: { range } },
       );
+      return res.data;
+    },
+    refetchInterval: LIVE_REFETCH_MS,
+  });
+};
+
+export const useLatest = (kind: EntityKind) => {
+  return useQuery<{ kind: EntityKind; readings: LatestReading[] }>({
+    queryKey: ["latest", kind],
+    queryFn: async () => {
+      const res = await axios.get(`/api/latest/${kind}`);
       return res.data;
     },
     refetchInterval: LIVE_REFETCH_MS,
