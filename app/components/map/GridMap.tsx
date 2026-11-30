@@ -1,31 +1,45 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { Fragment, useEffect, useMemo } from "react";
-import Link from "next/link";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import L, { type LatLngBoundsExpression, type LatLngTuple } from "leaflet";
+import { useQuery } from "@tanstack/react-query";
+import L, {
+  type LatLngBounds,
+  type LatLngBoundsExpression,
+  type LatLngTuple,
+  type PathOptions,
+} from "leaflet";
 import {
   CircleMarker,
+  GeoJSON,
   MapContainer,
-  Marker,
-  Popup,
   TileLayer,
   Tooltip,
   useMap,
 } from "react-leaflet";
-import { FUELS, stations } from "@/constant/gencos";
-import { formatMw } from "@/lib/format";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
+import { FUELS, stations, type Fuel } from "@/constant/gencos";
+import { formatMw, parseMw, shortDiscoName } from "@/lib/format";
 import type { Genco } from "@/lib/gencos";
 import type { Disco } from "@/types";
+import { LOAD_BANDS, NO_SUPPLY_COLOR, loadColor } from "./scale";
 
 export type MappedGenco = Genco & { mw: number };
 
 export type MapFocus = { center: [number, number]; zoom: number } | null;
 
 type GridMapProps =
-  | { mode: "disco"; discos: Disco[]; focus: MapFocus }
+  | { mode: "disco"; discos: Disco[]; selected: string | null }
   | { mode: "genco"; gencos: MappedGenco[]; focus: MapFocus };
+
+type Target =
+  | { kind: "point"; center: LatLngTuple; zoom: number }
+  | { kind: "bounds"; bounds: LatLngBounds }
+  | null;
+
+type CoverageProps = { disco: string; states: string[] };
+type Coverage = FeatureCollection<Geometry, CoverageProps>;
 
 const NIGERIA: LatLngBoundsExpression = [
   [4.1, 2.6],
@@ -34,124 +48,151 @@ const NIGERIA: LatLngBoundsExpression = [
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
 
+const ATTRIBUTION = [
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  'Boundaries: <a href="https://www.geoboundaries.org">geoBoundaries</a> (CC BY 4.0)',
+].join(" · ");
+
 const toLatLng = ([lng, lat]: [number, number] | number[]): LatLngTuple => [
   lat,
   lng,
 ];
 
-const squareIcon = (color: string, size: number, border = "#ffffff") =>
-  L.divIcon({
-    className: "",
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    html: `<span style="display:block;width:${size}px;height:${size}px;background:${color};border:1px solid ${border};box-shadow:0 1px 4px rgba(0,0,0,.35)"></span>`,
-  });
+const isDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
 
-const panelPadding = (): [number, number] => {
-  if (!window.matchMedia(DESKTOP_QUERY).matches) return [16, 16];
-  const panel = document.querySelector<HTMLElement>("[data-panel]");
-  return [(panel?.getBoundingClientRect().right ?? 0) + 24, 24];
-};
+const panelEdge = () =>
+  isDesktop()
+    ? (document
+        .querySelector<HTMLElement>("[data-panel]")
+        ?.getBoundingClientRect().right ?? 0) + 24
+    : 16;
 
-const Viewport = ({ focus }: { focus: MapFocus }) => {
+const Viewport = ({ target }: { target: Target }) => {
   const map = useMap();
 
   useEffect(() => {
-    const [left, top] = panelPadding();
+    const left = panelEdge();
+    const padding = {
+      paddingTopLeft: [left, 24] as [number, number],
+      paddingBottomRight: [24, 24] as [number, number],
+      duration: 0.8,
+    };
 
-    if (focus) {
-      const offsetX = window.matchMedia(DESKTOP_QUERY).matches ? left / 2 : 0;
-      const target = map.project(toLatLng(focus.center), focus.zoom);
+    if (target?.kind === "bounds") {
+      map.flyToBounds(target.bounds, padding);
+      return;
+    }
+
+    if (target?.kind === "point") {
+      const shift = isDesktop() ? left / 2 : 0;
+      const projected = map.project(target.center, target.zoom);
       map.flyTo(
-        map.unproject(target.subtract([offsetX, 0]), focus.zoom),
-        focus.zoom,
+        map.unproject(projected.subtract([shift, 0]), target.zoom),
+        target.zoom,
         { duration: 0.8 },
       );
       return;
     }
 
-    map.flyToBounds(NIGERIA, {
-      paddingTopLeft: [left, top],
-      paddingBottomRight: [24, 24],
-      duration: 0.8,
-    });
-  }, [map, focus]);
+    map.flyToBounds(NIGERIA, padding);
+  }, [map, target]);
 
   return null;
 };
 
-const DiscoMarkers = ({ discos }: { discos: Disco[] }) => {
-  const icons = useMemo(
-    () =>
-      new Map(
-        discos.map((d) => [
-          d.discoName,
-          {
-            hub: squareIcon(d.color ?? "#111111", 18),
-            zone: squareIcon(d.color ?? "#111111", 9),
-          },
-        ]),
-      ),
+const useCoverage = () =>
+  useQuery<Coverage>({
+    queryKey: ["geo", "disco-coverage"],
+    queryFn: async () => {
+      const res = await fetch("/geo/disco-coverage.json");
+      if (!res.ok) throw new Error(`Coverage request failed: ${res.status}`);
+      return res.json();
+    },
+    staleTime: Infinity,
+  });
+
+const DiscoCoverage = ({
+  discos,
+  selected,
+}: {
+  discos: Disco[];
+  selected: string | null;
+}) => {
+  const router = useRouter();
+  const { data: coverage } = useCoverage();
+
+  const loads = useMemo(
+    () => new Map(discos.map((d) => [d.discoName, parseMw(d.load)])),
     [discos],
   );
 
-  return discos.map((d) => {
-    const icon = icons.get(d.discoName)!;
+  const selectedKey = selected?.toLowerCase() ?? null;
 
-    return (
-      <Fragment key={d.discoName}>
-        {d.zones?.map((zone) => (
-          <Marker
-            key={zone.zoneName}
-            position={toLatLng(zone.zoneCoordinates)}
-            icon={icon.zone}
-          >
-            <Tooltip direction="top" offset={[0, -6]}>
-              {zone.zoneName} · {d.disco}
-            </Tooltip>
-          </Marker>
-        ))}
-        <Marker
-          position={toLatLng(d.coordinates)}
-          icon={icon.hub}
-          zIndexOffset={500}
-        >
-          <Popup closeButton={false}>
-            <div className="w-[220px] space-y-2 font-mono text-black">
-              <p className="text-[15px] font-semibold leading-tight">
-                {d.discoName}
-              </p>
-              <p className="text-[12px] font-semibold tabular-nums">
-                {d.load} MW
-              </p>
-              <div className="flex flex-wrap gap-1">
-                {d.zones?.map((zone) => (
-                  <span
-                    key={zone.zoneName}
-                    className="border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700"
-                  >
-                    {zone.zoneName}
-                  </span>
-                ))}
-              </div>
-              <Link
-                href={`/${encodeURIComponent(d.discoName)}`}
-                className="inline-block text-[12px] text-blue-600 hover:underline"
-              >
-                View load history
-              </Link>
-            </div>
-          </Popup>
-        </Marker>
-      </Fragment>
+  const target = useMemo<Target>(() => {
+    const feature = coverage?.features.find(
+      (f) => f.properties.disco.toLowerCase() === selectedKey,
     );
-  });
+    return feature
+      ? { kind: "bounds", bounds: L.geoJSON(feature).getBounds() }
+      : null;
+  }, [coverage, selectedKey]);
+
+  if (!coverage) return <Viewport target={null} />;
+
+  const style = (feature?: Feature<Geometry, CoverageProps>): PathOptions => {
+    const disco = feature?.properties.disco ?? "";
+    const mw = loads.get(disco);
+    const isSelected = disco.toLowerCase() === selectedKey;
+    const dimmed = selectedKey !== null && !isSelected;
+
+    return {
+      color: isSelected ? "#000000" : "#ffffff",
+      weight: isSelected ? 2.5 : 1,
+      fillColor: mw === undefined ? NO_SUPPLY_COLOR : loadColor(mw),
+      fillOpacity: dimmed ? 0.25 : 0.62,
+      dashArray: mw === 0 ? "4 4" : undefined,
+    };
+  };
+
+  const loadKey = [...loads].map(([k, v]) => `${k}:${v}`).join("|");
+
+  return (
+    <>
+      <GeoJSON
+        key={`${loadKey}#${selectedKey}`}
+        data={coverage}
+        style={style}
+        onEachFeature={(feature: Feature<Geometry, CoverageProps>, layer) => {
+          const { disco, states } = feature.properties;
+          const mw = loads.get(disco);
+          layer.bindTooltip(
+            `<div class="font-mono"><strong>${shortDiscoName(disco)} DisCo</strong><br/>${
+              mw === undefined ? "No reading" : `${formatMw(mw)} MW`
+            }<br/><span style="color:#6b7280">${states.join(", ")}</span></div>`,
+            { sticky: true, direction: "top" },
+          );
+          layer.on({
+            click: () => router.push(`/${encodeURIComponent(disco)}`),
+            mouseover: (e) => e.target.setStyle({ weight: 2.5, color: "#000" }),
+            mouseout: (e) => e.target.setStyle(style(feature)),
+          });
+        }}
+      />
+      <Viewport target={target} />
+    </>
+  );
 };
 
 const radius = (mw: number, installedMw: number) =>
   5 + Math.sqrt(Math.max(mw, installedMw * 0.05)) * 0.6;
 
-const GencoMarkers = ({ gencos }: { gencos: MappedGenco[] }) => {
+const GencoMarkers = ({
+  gencos,
+  focus,
+}: {
+  gencos: MappedGenco[];
+  focus: MapFocus;
+}) => {
   const router = useRouter();
   const byStation = useMemo(
     () =>
@@ -161,63 +202,93 @@ const GencoMarkers = ({ gencos }: { gencos: MappedGenco[] }) => {
     [gencos],
   );
 
-  return stations.map((station) => {
-    const genco = byStation.get(station.id);
-    const mw = genco?.mw ?? 0;
-    const color = FUELS[station.fuel].color;
+  const target = useMemo<Target>(
+    () =>
+      focus
+        ? { kind: "point", center: toLatLng(focus.center), zoom: focus.zoom }
+        : null,
+    [focus],
+  );
 
-    return (
-      <CircleMarker
-        key={station.id}
-        center={toLatLng(station.coordinates)}
-        radius={radius(mw, station.installedMw)}
-        pathOptions={{
-          color,
-          weight: 1.5,
-          fillColor: color,
-          fillOpacity: mw > 0 ? 0.55 : 0,
-        }}
-        eventHandlers={{
-          click: () =>
-            genco &&
-            router.push(`/gencos/${encodeURIComponent(genco.gridName)}`),
-        }}
-      >
-        <Tooltip direction="top">
-          <span className="font-mono">
-            <strong>{station.name}</strong> · {formatMw(mw)} of{" "}
-            {formatMw(station.installedMw)} MW
-          </span>
-        </Tooltip>
-      </CircleMarker>
-    );
-  });
+  return (
+    <>
+      {stations.map((station) => {
+        const genco = byStation.get(station.id);
+        const mw = genco?.mw ?? 0;
+        const color = FUELS[station.fuel].color;
+
+        return (
+          <CircleMarker
+            key={station.id}
+            center={toLatLng(station.coordinates)}
+            radius={radius(mw, station.installedMw)}
+            pathOptions={{
+              color,
+              weight: 1.5,
+              fillColor: color,
+              fillOpacity: mw > 0 ? 0.55 : 0,
+            }}
+            eventHandlers={{
+              click: () =>
+                genco &&
+                router.push(`/gencos/${encodeURIComponent(genco.gridName)}`),
+            }}
+          >
+            <Tooltip direction="top">
+              <span className="font-mono">
+                <strong>{station.name}</strong> · {formatMw(mw)} of{" "}
+                {formatMw(station.installedMw)} MW
+              </span>
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+      <Viewport target={target} />
+    </>
+  );
 };
 
-const GridMap = (props: GridMapProps) => (
-  <MapContainer
-    bounds={NIGERIA}
-    zoomControl={false}
-    minZoom={5}
-    maxBounds={[
-      [1, -2],
-      [17, 19],
-    ]}
-    className="size-full bg-neutral-200"
-  >
-    <TileLayer
-      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-      maxZoom={19}
-    />
-    <ZoomControl />
-    <Viewport focus={props.focus} />
-    {props.mode === "disco" ? (
-      <DiscoMarkers discos={props.discos} />
+const Legend = ({ mode }: { mode: GridMapProps["mode"] }) => (
+  <div className="pointer-events-auto absolute right-14 bottom-6 z-[1000] bg-white/95 px-3 py-2 font-mono text-[11px] text-black shadow-lg">
+    {mode === "disco" ? (
+      <>
+        <p className="mb-1.5 text-[10px] uppercase tracking-wider text-gray-500">
+          Live load, MW
+        </p>
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1">
+            <span
+              className="size-3 border border-dashed border-gray-500"
+              style={{ background: NO_SUPPLY_COLOR }}
+            />
+            0
+          </span>
+          {LOAD_BANDS.map((band) => (
+            <span key={band.label} className="flex items-center gap-1">
+              <span className="size-3" style={{ background: band.color }} />
+              {band.label}
+            </span>
+          ))}
+        </div>
+      </>
     ) : (
-      <GencoMarkers gencos={props.gencos} />
+      <div className="flex items-center gap-3">
+        {(Object.keys(FUELS) as Fuel[]).map((fuel) => (
+          <span key={fuel} className="flex items-center gap-1.5">
+            <span
+              className="size-2.5 rounded-full"
+              style={{ background: FUELS[fuel].color }}
+            />
+            {FUELS[fuel].label}
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full border border-black/60" />
+          Offline
+        </span>
+      </div>
     )}
-  </MapContainer>
+  </div>
 );
 
 const ZoomControl = () => {
@@ -232,5 +303,33 @@ const ZoomControl = () => {
 
   return null;
 };
+
+const GridMap = (props: GridMapProps) => (
+  <div className="relative size-full">
+    <MapContainer
+      bounds={NIGERIA}
+      zoomControl={false}
+      minZoom={5}
+      maxBounds={[
+        [1, -2],
+        [17, 19],
+      ]}
+      className="size-full bg-neutral-200"
+    >
+      <TileLayer
+        attribution={ATTRIBUTION}
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        maxZoom={19}
+      />
+      <ZoomControl />
+      {props.mode === "disco" ? (
+        <DiscoCoverage discos={props.discos} selected={props.selected} />
+      ) : (
+        <GencoMarkers gencos={props.gencos} focus={props.focus} />
+      )}
+    </MapContainer>
+    <Legend mode={props.mode} />
+  </div>
+);
 
 export default GridMap;
