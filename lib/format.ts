@@ -25,8 +25,7 @@ const timeFormatters: Record<HistoryRange | "clock", Intl.DateTimeFormat> = {
   "7d": new Intl.DateTimeFormat("en-NG", {
     timeZone: TIMEZONE,
     weekday: "short",
-    hour: "2-digit",
-    hour12: false,
+    day: "numeric",
   }),
   "30d": new Intl.DateTimeFormat("en-NG", {
     timeZone: TIMEZONE,

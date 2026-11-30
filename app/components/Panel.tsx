@@ -2,7 +2,10 @@ import { LucidePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const PanelShell = ({ children }: { children: React.ReactNode }) => (
-  <aside className="pb-7 py-3 px-4 w-full lg:w-[38%] xl:w-[32%] h-full bg-white text-black overflow-y-auto scrollbar-hide">
+  <aside
+    data-panel
+    className="pointer-events-auto pb-7 py-3 px-4 w-full lg:w-[38%] xl:w-[32%] h-full bg-white text-black overflow-y-auto scrollbar-hide shadow-2xl shadow-black/30"
+  >
     {children}
   </aside>
 );
