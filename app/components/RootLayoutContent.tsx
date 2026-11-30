@@ -48,7 +48,7 @@ const GencoLayer = ({ pathname }: { pathname: string }) => {
   const focus = useMemo<MapFocus>(() => {
     const station = findStation(segmentAfter(pathname, "/gencos/"));
     return pathname.startsWith("/gencos/") && station
-      ? { center: station.coordinates, zoom: 10 }
+      ? { center: station.coordinates, zoom: 9 }
       : null;
   }, [pathname]);
 

@@ -25,3 +25,14 @@ export const loadStrength = (mw: number, peak: number) => {
   const [min, max] = STRENGTH_RANGE;
   return peak > 0 ? min + (max - min) * Math.min(mw / peak, 1) : min;
 };
+
+export const fade = (hex: string, amount: number) => {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `#${channels
+    .map((c) =>
+      Math.round(c + (255 - c) * amount)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+};
