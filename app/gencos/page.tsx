@@ -75,9 +75,7 @@ const Gencos = () => {
         <Link href="/" aria-label="Home">
           <LucideTowerControl size={24} />
         </Link>
-        <h1 className="font-semibold text-[30px] leading-tight">
-          Nigeria <br /> GENCOs data
-        </h1>
+        <h1 className="sr-only">Nigeria GENCOs data</h1>
         <p className="flex items-center gap-2 text-[11px] text-gray-500">
           <LiveDot />
           {asOf
