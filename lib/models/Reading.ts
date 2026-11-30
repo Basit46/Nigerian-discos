@@ -27,6 +27,10 @@ const readingSchema = new mongoose.Schema(
   },
 );
 
-const Reading = mongoose.models.Reading || mongoose.model("Reading", readingSchema);
+readingSchema.index({ disco: 1, fetchedAt: -1 });
+readingSchema.index({ fetchedAt: -1 });
+
+const Reading =
+  mongoose.models.Reading || mongoose.model("Reading", readingSchema);
 
 export default Reading;
