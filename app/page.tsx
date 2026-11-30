@@ -38,9 +38,7 @@ const Home = () => {
     <PanelShell>
       <header className="space-y-2">
         <LucideTowerControl size={24} />
-        <h1 className="font-semibold text-[30px] leading-tight">
-          Nigeria <br /> DISCOs data
-        </h1>
+        <h1 className="sr-only">Nigeria DISCOs data</h1>
         <p className="flex items-center gap-2 text-[11px] text-gray-500">
           <LiveDot />
           {dataUpdatedAt

@@ -28,15 +28,9 @@ const DiscoLayer = ({ pathname }: { pathname: string }) => {
   const { data = [] } = useGetDiscos();
   const discos = useMemo(() => splitDiscos(data).discos, [data]);
 
-  const focus = useMemo<MapFocus>(() => {
-    const name = segmentAfter(pathname, "/").toLowerCase();
-    const disco = name
-      ? discos.find((d) => d.discoName.toLowerCase() === name)
-      : undefined;
-    return disco ? { center: disco.coordinates, zoom: 7 } : null;
-  }, [discos, pathname]);
+  const selected = segmentAfter(pathname, "/") || null;
 
-  return <GridMap mode="disco" discos={discos} focus={focus} />;
+  return <GridMap mode="disco" discos={discos} selected={selected} />;
 };
 
 const GencoLayer = ({ pathname }: { pathname: string }) => {

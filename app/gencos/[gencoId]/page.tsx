@@ -173,8 +173,21 @@ const GencoDetails = () => {
                   >
                     List of power stations in Nigeria
                   </a>
+                  {station.locationSource && (
+                    <>
+                      {" · "}
+                      <a
+                        href={station.locationSource}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline hover:text-black"
+                      >
+                        coordinates
+                      </a>
+                    </>
+                  )}
                   {station.approximateLocation &&
-                    ". Map position is approximate"}
+                    " · Map position is approximate"}
                 </p>
               </>
             ) : (
