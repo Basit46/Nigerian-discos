@@ -1,4 +1,3 @@
-import { cn } from "@/lib/utils";
 import { FUELS, type Fuel } from "@/constant/gencos";
 import {
   LOAD_BANDS,
@@ -7,6 +6,7 @@ import {
   STRENGTH_RANGE,
   type Shading,
 } from "./scale";
+import Segmented from "./Segmented";
 
 const HatchSwatch = () => (
   <svg className="size-3 border border-dashed border-gray-500" aria-hidden>
@@ -14,40 +14,10 @@ const HatchSwatch = () => (
   </svg>
 );
 
-const SHADINGS: { value: Shading; label: string }[] = [
+const SHADINGS = [
   { value: "disco", label: "Disco" },
   { value: "load", label: "Load" },
-];
-
-const ShadingToggle = ({
-  value,
-  onChange,
-}: {
-  value: Shading;
-  onChange: (value: Shading) => void;
-}) => (
-  <div
-    role="radiogroup"
-    aria-label="Map colours"
-    className="flex border border-black"
-  >
-    {SHADINGS.map((option) => (
-      <button
-        key={option.value}
-        type="button"
-        role="radio"
-        aria-checked={value === option.value}
-        onClick={() => onChange(option.value)}
-        className={cn(
-          "px-2 py-0.5 text-[10px] uppercase tracking-wider",
-          value === option.value ? "bg-black text-white" : "hover:bg-black/5",
-        )}
-      >
-        {option.label}
-      </button>
-    ))}
-  </div>
-);
+] as const;
 
 export const DiscoLegend = ({
   shading,
@@ -61,7 +31,12 @@ export const DiscoLegend = ({
       <p className="text-[10px] uppercase tracking-wider text-gray-500">
         {shading === "disco" ? "Stronger = more load" : "Live load, MW"}
       </p>
-      <ShadingToggle value={shading} onChange={onShadingChange} />
+      <Segmented
+        label="Map colours"
+        options={SHADINGS}
+        value={shading}
+        onChange={onShadingChange}
+      />
     </div>
     <div className="flex items-center gap-2">
       <span className="flex items-center gap-1">

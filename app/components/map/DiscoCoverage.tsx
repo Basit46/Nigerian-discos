@@ -1,13 +1,11 @@
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
 import type {
   GeoJSONSource,
   MapLayerMouseEvent,
   ExpressionSpecification,
 } from "maplibre-gl";
-import type { Feature, FeatureCollection, Geometry } from "geojson";
-import { formatMw, parseMw, shortDiscoName } from "@/lib/format";
+import type { Feature, FeatureCollection } from "geojson";
 import type { Disco } from "@/types";
 import { moveTo, type Target } from "./camera";
 import {
@@ -19,23 +17,15 @@ import {
 import { boundsOf } from "./geometry";
 import { HATCH_IMAGE } from "./hatch";
 import {
-  NO_SUPPLY_COLOR,
-  fade,
-  loadColor,
-  loadStrength,
-  type Shading,
-} from "./scale";
+  DISCO_METERS_PER_MW,
+  discoPath,
+  discoTooltip,
+  paintArea,
+  useAreas,
+  useCoverage,
+} from "./data";
+import { fade, type Shading } from "./scale";
 import { createTooltip } from "./tooltip";
-
-type CoverageProps = {
-  disco: string;
-  states: string[];
-  approximate: boolean;
-};
-
-type Coverage = FeatureCollection<Geometry, CoverageProps>;
-
-type Area = { mw: number; color: string };
 
 const SOURCE = "disco-coverage";
 const FILL = "disco-coverage-fill";
@@ -44,34 +34,11 @@ const EXTRUSION = "disco-coverage-extrusion";
 const OUTLINE = "disco-coverage-outline";
 const INTERACTIVE = [FILL, HATCH, EXTRUSION];
 
-const METERS_PER_MW = 160;
-
 const emphasised: ExpressionSpecification = [
   "any",
   ["get", "selected"],
   ["boolean", ["feature-state", "hover"], false],
 ];
-
-const useCoverage = () =>
-  useQuery<Coverage>({
-    queryKey: ["geo", "disco-coverage"],
-    queryFn: async () => {
-      const res = await fetch("/geo/disco-coverage.json");
-      if (!res.ok) throw new Error(`Coverage request failed: ${res.status}`);
-      return res.json();
-    },
-    staleTime: Infinity,
-  });
-
-const tooltipHtml = (
-  { disco, states, approximate }: CoverageProps,
-  area?: Area,
-) =>
-  `<div class="font-mono text-[11px] text-black"><strong>${shortDiscoName(disco)} DisCo</strong><br/>${
-    area ? `${formatMw(area.mw)} MW` : "No reading"
-  }<br/><span style="color:#6b7280">${states.join(", ")}${
-    approximate ? "<br/>Edges approximate" : ""
-  }</span></div>`;
 
 const DiscoCoverage = ({
   discos,
@@ -86,34 +53,12 @@ const DiscoCoverage = ({
   const router = useRouter();
   const { data: coverage } = useCoverage();
 
-  const areas = useMemo(
-    () =>
-      new Map<string, Area>(
-        discos.map((d) => [
-          d.discoName,
-          { mw: parseMw(d.load), color: d.color ?? NO_SUPPLY_COLOR },
-        ]),
-      ),
-    [discos],
-  );
-
-  const peak = useMemo(
-    () => Math.max(0, ...[...areas.values()].map((a) => a.mw)),
-    [areas],
-  );
+  const { areas, peak } = useAreas(discos);
 
   const selectedKey = selected?.toLowerCase() ?? null;
 
   const painted = useMemo<FeatureCollection | null>(() => {
     if (!coverage) return null;
-
-    const paint = (area?: Area) => {
-      if (!area) return { color: NO_SUPPLY_COLOR, opacity: 0.62 };
-      if (area.mw <= 0) return { color: NO_SUPPLY_COLOR, opacity: 1 };
-      return shading === "disco"
-        ? { color: area.color, opacity: loadStrength(area.mw, peak) }
-        : { color: loadColor(area.mw), opacity: 0.62 };
-    };
 
     return {
       type: "FeatureCollection",
@@ -122,7 +67,7 @@ const DiscoCoverage = ({
         const area = areas.get(disco);
         const isSelected = disco.toLowerCase() === selectedKey;
         const dimmed = selectedKey !== null && !isSelected;
-        const { color, opacity } = paint(area);
+        const { color, opacity } = paintArea(area, shading, peak);
 
         return {
           type: "Feature",
@@ -133,7 +78,7 @@ const DiscoCoverage = ({
             opacity: dimmed ? opacity * 0.4 : opacity,
             hatchOpacity: dimmed ? 0.4 : 1,
             extrusionColor: dimmed ? fade(color, 0.6) : color,
-            height: area ? area.mw * METERS_PER_MW : 0,
+            height: area ? area.mw * DISCO_METERS_PER_MW : 0,
             noSupply: area?.mw === 0,
             selected: isSelected,
           },
@@ -248,7 +193,7 @@ const DiscoCoverage = ({
       map.getCanvas().style.cursor = "pointer";
       tooltip.show(
         event.lngLat,
-        tooltipHtml(props, lookup.current.areas.get(disco)),
+        discoTooltip(props, lookup.current.areas.get(disco)),
       );
     };
 
@@ -260,7 +205,7 @@ const DiscoCoverage = ({
 
     const onClick = (event: MapLayerMouseEvent) => {
       const disco = event.features?.[0]?.properties.disco as string | undefined;
-      if (disco) lookup.current.router.push(`/${encodeURIComponent(disco)}`);
+      if (disco) lookup.current.router.push(discoPath(disco));
     };
 
     for (const layer of INTERACTIVE) {

@@ -1,7 +1,8 @@
-import type { LngLatBoundsLike } from "maplibre-gl";
 import type { Geometry, Polygon, Position } from "geojson";
 
-const METERS_PER_DEGREE = 111_320;
+export type Box = [[number, number], [number, number]];
+
+export const METERS_PER_DEGREE = 111_320;
 
 const positions = (geometry: Geometry): Position[] => {
   switch (geometry.type) {
@@ -20,7 +21,7 @@ const positions = (geometry: Geometry): Position[] => {
   }
 };
 
-export const boundsOf = (geometry: Geometry): LngLatBoundsLike => {
+export const boundsOf = (geometry: Geometry): Box => {
   const points = positions(geometry);
   const lngs = points.map(([lng]) => lng);
   const lats = points.map(([, lat]) => lat);
