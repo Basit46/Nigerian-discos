@@ -1,30 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { CACHE_HEADERS, parseHistoryParams, serverError } from "@/lib/api";
+import { getHistory, resolveName } from "@/lib/history";
 import {
-  HISTORY_RANGES,
   TIMEZONE,
-  getHistory,
-  isEntityKind,
-  isHistoryRange,
-  resolveName,
-} from "@/lib/history";
+  bucketMinutes,
+  type HistoryResponse,
+} from "@/lib/history-shared";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ kind: string; name: string }> },
 ) {
-  const { kind, name } = await params;
-  const range = req.nextUrl.searchParams.get("range") ?? "24h";
+  const { kind: rawKind, name } = await params;
+  const parsed = parseHistoryParams(rawKind, req.nextUrl);
 
-  if (!isEntityKind(kind)) {
-    return NextResponse.json({ error: "Unknown kind" }, { status: 404 });
-  }
+  if (!parsed.ok) return parsed.response;
 
-  if (!isHistoryRange(range)) {
-    return NextResponse.json(
-      { error: `range must be one of ${HISTORY_RANGES.join(", ")}` },
-      { status: 400 },
-    );
-  }
+  const { kind, range } = parsed;
 
   try {
     const resolved = await resolveName(kind, decodeURIComponent(name));
@@ -33,21 +25,17 @@ export async function GET(
       return NextResponse.json({ error: `Unknown ${kind}` }, { status: 404 });
     }
 
-    const points = await getHistory(kind, resolved, range);
+    const body: HistoryResponse = {
+      kind,
+      name: resolved,
+      range,
+      timezone: TIMEZONE,
+      bucketMinutes: bucketMinutes(range),
+      points: await getHistory(kind, resolved, range),
+    };
 
-    return NextResponse.json(
-      { kind, name: resolved, range, timezone: TIMEZONE, points },
-      {
-        headers: {
-          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
-        },
-      },
-    );
+    return NextResponse.json(body, { headers: CACHE_HEADERS });
   } catch (error) {
-    console.error(error);
-    return NextResponse.json(
-      { error: "Failed to load history" },
-      { status: 500 },
-    );
+    return serverError("Failed to load history", error);
   }
 }

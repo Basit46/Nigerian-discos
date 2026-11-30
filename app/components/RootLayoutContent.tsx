@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo } from "react";
 import MapView from "./MapView";
-import { useGetDiscos } from "@/lib/queries";
+import { splitDiscos, useGetDiscos } from "@/lib/queries";
 import { Analytics } from "@vercel/analytics/next";
 
 const RootLayoutContent = ({ children }: { children: React.ReactNode }) => {
@@ -21,10 +21,11 @@ const RootLayoutContent = ({ children }: { children: React.ReactNode }) => {
 export default RootLayoutContent;
 
 const Content = ({ children }: { children: React.ReactNode }) => {
-  const { data: discos = [] } = useGetDiscos();
+  const { data = [] } = useGetDiscos();
+  const { discos } = useMemo(() => splitDiscos(data), [data]);
 
   const zones = useMemo(() => {
-    return discos.slice(0, -1).flatMap((disco) => {
+    return discos.flatMap((disco) => {
       return disco?.zones?.map((zone) => ({
         zoneName: zone.zoneName,
         zoneCoordinates: zone.zoneCoordinates,
@@ -39,7 +40,7 @@ const Content = ({ children }: { children: React.ReactNode }) => {
       {children}
 
       <div className="scrollbar-hide flex-1 overflow-auto ">
-        <MapView data={discos.slice(0, -1)} zones={zones as any} />
+        <MapView data={discos} zones={zones as any} />
       </div>
     </div>
   );
