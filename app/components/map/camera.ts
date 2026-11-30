@@ -3,6 +3,7 @@ import type {
   LngLatLike,
   Map as MapLibre,
 } from "maplibre-gl";
+import type { Box } from "./geometry";
 
 type Padding = { top: number; right: number; bottom: number; left: number };
 
@@ -11,7 +12,7 @@ export type Target =
   | { kind: "bounds"; bounds: LngLatBoundsLike }
   | null;
 
-export const NIGERIA: LngLatBoundsLike = [
+export const NIGERIA: Box = [
   [2.6, 4.1],
   [14.7, 13.9],
 ];

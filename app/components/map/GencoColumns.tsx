@@ -2,9 +2,6 @@ import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-import { FUELS, stations } from "@/constant/gencos";
-import { formatMw } from "@/lib/format";
-import type { Genco } from "@/lib/gencos";
 import { moveTo, type Target } from "./camera";
 import {
   firstSymbolLayer,
@@ -12,29 +9,24 @@ import {
   useGridMap,
   useLatestRef,
 } from "./context";
+import {
+  STATION_METERS_PER_MW,
+  columnRadius,
+  gencoPath,
+  markerRadius,
+  stationTooltip,
+  usePlottedStations,
+  type MapFocus,
+  type MappedGenco,
+} from "./data";
 import { circle } from "./geometry";
 import { createTooltip } from "./tooltip";
-
-export type MappedGenco = Genco & { mw: number };
-
-export type MapFocus = { center: [number, number]; zoom: number } | null;
 
 const POINTS = "genco-points";
 const COLUMNS = "genco-columns";
 const MARKERS = "genco-markers";
 const EXTRUSION = "genco-extrusion";
 const INTERACTIVE = [MARKERS, EXTRUSION];
-
-const METERS_PER_MW = 160;
-
-const markerRadius = (mw: number, installedMw: number) =>
-  5 + Math.sqrt(Math.max(mw, installedMw * 0.05)) * 0.6;
-
-const columnRadius = (mw: number, installedMw: number) =>
-  3_000 + Math.sqrt(Math.max(mw, installedMw * 0.05)) * 450;
-
-const tooltipHtml = (name: string, mw: number, installedMw: number) =>
-  `<span class="font-mono text-[11px] text-black"><strong>${name}</strong> · ${formatMw(mw)} of ${formatMw(installedMw)} MW</span>`;
 
 const GencoColumns = ({
   gencos,
@@ -46,31 +38,7 @@ const GencoColumns = ({
   const { map, tilted } = useGridMap();
   const router = useRouter();
 
-  const byStation = useMemo(
-    () =>
-      new Map(
-        gencos.flatMap((g) => (g.station ? [[g.station.id, g] as const] : [])),
-      ),
-    [gencos],
-  );
-
-  const plotted = useMemo(
-    () =>
-      stations.map((station) => {
-        const genco = byStation.get(station.id);
-        const mw = genco?.mw ?? 0;
-        return {
-          id: station.id,
-          name: station.name,
-          coordinates: station.coordinates,
-          installedMw: station.installedMw,
-          color: FUELS[station.fuel].color,
-          gridName: genco?.gridName ?? null,
-          mw,
-        };
-      }),
-    [byStation],
-  );
+  const plotted = usePlottedStations(gencos);
 
   const points = useMemo<FeatureCollection>(
     () => ({
@@ -82,7 +50,7 @@ const GencoColumns = ({
           id: p.id,
           color: p.color,
           mw: p.mw,
-          radius: markerRadius(p.mw, p.installedMw),
+          radius: markerRadius(p),
           fillOpacity: p.mw > 0 ? 0.55 : 0,
         },
       })),
@@ -97,11 +65,11 @@ const GencoColumns = ({
         .filter((p) => p.mw > 0)
         .map((p) => ({
           type: "Feature",
-          geometry: circle(p.coordinates, columnRadius(p.mw, p.installedMw)),
+          geometry: circle(p.coordinates, columnRadius(p)),
           properties: {
             id: p.id,
             color: p.color,
-            height: p.mw * METERS_PER_MW,
+            height: p.mw * STATION_METERS_PER_MW,
           },
         })),
     }),
@@ -166,10 +134,7 @@ const GencoColumns = ({
       const station = stationAt(event);
       if (!station) return;
       map.getCanvas().style.cursor = station.gridName ? "pointer" : "";
-      tooltip.show(
-        station.coordinates,
-        tooltipHtml(station.name, station.mw, station.installedMw),
-      );
+      tooltip.show(station.coordinates, stationTooltip(station));
     };
 
     const onLeave = () => {
@@ -180,7 +145,7 @@ const GencoColumns = ({
     const onClick = (event: MapLayerMouseEvent) => {
       const gridName = stationAt(event)?.gridName;
       if (gridName) {
-        lookup.current.router.push(`/gencos/${encodeURIComponent(gridName)}`);
+        lookup.current.router.push(gencoPath(gridName));
       }
     };
 
