@@ -27,6 +27,9 @@ const gencoReadingSchema = new mongoose.Schema(
   },
 );
 
+gencoReadingSchema.index({ genco: 1, fetchedAt: -1 });
+gencoReadingSchema.index({ fetchedAt: -1 });
+
 const GencoReading =
   mongoose.models.GencoReading ||
   mongoose.model("GencoReading", gencoReadingSchema);
