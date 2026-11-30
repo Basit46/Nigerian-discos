@@ -20,15 +20,15 @@ export const Card = ({
   corners?: boolean;
 }) => (
   <section className={cn("relative bg-gray-100 px-3 py-3", className)}>
-    {corners && (
-      <>
-        <LucidePlus className="absolute text-gray-700 size-4 -top-2 -left-2" />
-        <LucidePlus className="absolute text-gray-700 size-4 -top-2 -right-2" />
-        <LucidePlus className="absolute text-gray-700 size-4 -bottom-2 -left-2" />
-        <LucidePlus className="absolute text-gray-700 size-4 -bottom-2 -right-2" />
-      </>
-    )}
     {children}
+    {corners && (
+      <span aria-hidden className="pointer-events-none absolute -inset-2 m-0">
+        <LucidePlus className="absolute top-0 left-0 size-4 text-gray-700" />
+        <LucidePlus className="absolute top-0 right-0 size-4 text-gray-700" />
+        <LucidePlus className="absolute bottom-0 left-0 size-4 text-gray-700" />
+        <LucidePlus className="absolute right-0 bottom-0 size-4 text-gray-700" />
+      </span>
+    )}
   </section>
 );
 
