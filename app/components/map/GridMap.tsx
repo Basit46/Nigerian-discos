@@ -46,6 +46,11 @@ const NIGERIA: LatLngBoundsExpression = [
   [13.9, 14.7],
 ];
 
+const MAX_BOUNDS: LatLngBoundsExpression = [
+  [-20, -40],
+  [35, 55],
+];
+
 const DESKTOP_QUERY = "(min-width: 1024px)";
 
 const ATTRIBUTION = [
@@ -310,10 +315,7 @@ const GridMap = (props: GridMapProps) => (
       bounds={NIGERIA}
       zoomControl={false}
       minZoom={5}
-      maxBounds={[
-        [1, -2],
-        [17, 19],
-      ]}
+      maxBounds={MAX_BOUNDS}
       className="size-full bg-neutral-200"
     >
       <TileLayer
