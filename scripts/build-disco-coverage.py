@@ -2,7 +2,7 @@ import json
 import sys
 from pathlib import Path
 
-from shapely.geometry import mapping, shape
+from shapely.geometry import box, mapping, shape
 from shapely.ops import unary_union
 
 STATE_DISCO = {
@@ -49,23 +49,43 @@ LAGOS_LGA_DISCO = {
     "Alimosho": "Ikeja Disco",
     "Ifako/Ijaye": "Ikeja Disco",
     "Ikeja": "Ikeja Disco",
+    "Epe": "Ikeja Disco",
     "Ikorodu": "Ikeja Disco",
     "Kosofe": "Ikeja Disco",
-    "Mushin": "Ikeja Disco",
     "Oshodi/Isolo": "Ikeja Disco",
     "Shomolu": "Ikeja Disco",
     "Ajeromi/Ifelodun": "Eko Disco",
     "Amuwo Odofin": "Eko Disco",
     "Apapa": "Eko Disco",
     "Badagry": "Eko Disco",
-    "Epe": "Eko Disco",
     "Eti Osa": "Eko Disco",
     "Ibeju Lekki": "Eko Disco",
     "Lagos Island": "Eko Disco",
     "Lagos Mainland": "Eko Disco",
+    "Mushin": "Eko Disco",
     "Ojo": "Eko Disco",
     "Surulere": "Eko Disco",
 }
+
+LGA_OVERRIDES = {
+    ("Kogi", "Yagba West"): "Ibadan Disco",
+    ("Kogi", "Yagba East"): "Ibadan Disco",
+    ("Niger", "Borgu"): "Ibadan Disco",
+    ("Niger", "Agwara"): "Ibadan Disco",
+    ("Niger", "Mokwa"): "Ibadan Disco",
+}
+
+CARVES = [
+    {
+        "state": "Ogun",
+        "lga": "Ado Odo/Ota",
+        "disco": "Eko Disco",
+        "region": "Ogun (Agbara)",
+        "box": (3.04, 6.42, 3.16, 6.56),
+    },
+]
+
+APPROXIMATE = {"Abuja Disco", "Benin Disco", "Eko Disco", "Ibadan Disco", "Ikeja Disco"}
 
 DISPLAY_NAMES = {"Abuja Federal Capital Territory": "FCT"}
 
@@ -91,6 +111,13 @@ def main(adm1_path, adm2_path, out_path):
 
     parts = {}
     lagos_lgas = set()
+    used_overrides = set()
+    used_carves = set()
+
+    def add(disco, geometry, region):
+        entry = parts.setdefault(disco, {"geometries": [], "regions": set()})
+        entry["geometries"].append(geometry)
+        entry["regions"].add(region)
 
     for feature in load(adm2_path):
         geometry = shape(feature["geometry"]).buffer(0)
@@ -98,19 +125,36 @@ def main(adm1_path, adm2_path, out_path):
         state = next((name for name, poly in states if poly.contains(point)), None)
         if state is None:
             state = min(states, key=lambda s: s[1].distance(point))[0]
+        lga = feature["properties"]["shapeName"]
+        region = DISPLAY_NAMES.get(state, state)
 
         if state == "Lagos":
-            lga = feature["properties"]["shapeName"]
             disco = LAGOS_LGA_DISCO.get(lga)
             if disco is None:
                 raise SystemExit(f"Unmapped Lagos LGA: {lga}")
             lagos_lgas.add(lga)
+        elif (state, lga) in LGA_OVERRIDES:
+            disco = LGA_OVERRIDES[(state, lga)]
+            used_overrides.add((state, lga))
+            region = f"{region} (part)"
         else:
             disco = STATE_DISCO[state]
 
-        entry = parts.setdefault(disco, {"geometries": [], "regions": set()})
-        entry["geometries"].append(geometry)
-        entry["regions"].add(DISPLAY_NAMES.get(state, state))
+        for index, carve in enumerate(CARVES):
+            if (carve["state"], carve["lga"]) != (state, lga):
+                continue
+            cut = box(*carve["box"])
+            add(carve["disco"], geometry.intersection(cut), carve["region"])
+            geometry = geometry.difference(cut)
+            used_carves.add(index)
+
+        add(disco, geometry, region)
+
+    missing_overrides = set(LGA_OVERRIDES) - used_overrides
+    if missing_overrides:
+        raise SystemExit(f"LGA overrides not found: {sorted(missing_overrides)}")
+    if len(used_carves) != len(CARVES):
+        raise SystemExit("Some carves did not match an LGA")
 
     unmatched = set(LAGOS_LGA_DISCO) - lagos_lgas
     if unmatched:
@@ -124,7 +168,11 @@ def main(adm1_path, adm2_path, out_path):
         features.append(
             {
                 "type": "Feature",
-                "properties": {"disco": disco, "states": sorted(entry["regions"])},
+                "properties": {
+                    "disco": disco,
+                    "states": sorted(entry["regions"]),
+                    "approximate": disco in APPROXIMATE,
+                },
                 "geometry": {
                     "type": geometry["type"],
                     "coordinates": round_coords(geometry["coordinates"]),

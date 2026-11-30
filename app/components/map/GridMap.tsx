@@ -48,7 +48,11 @@ type Target =
   | { kind: "bounds"; bounds: LatLngBounds }
   | null;
 
-type CoverageProps = { disco: string; states: string[] };
+type CoverageProps = {
+  disco: string;
+  states: string[];
+  approximate: boolean;
+};
 type Coverage = FeatureCollection<Geometry, CoverageProps>;
 
 const NIGERIA: LatLngBoundsExpression = [
@@ -204,12 +208,14 @@ const DiscoCoverage = ({
         data={coverage}
         style={style}
         onEachFeature={(feature: Feature<Geometry, CoverageProps>, layer) => {
-          const { disco, states } = feature.properties;
+          const { disco, states, approximate } = feature.properties;
           const mw = areas.get(disco)?.mw;
           layer.bindTooltip(
             `<div class="font-mono"><strong>${shortDiscoName(disco)} DisCo</strong><br/>${
               mw === undefined ? "No reading" : `${formatMw(mw)} MW`
-            }<br/><span style="color:#6b7280">${states.join(", ")}</span></div>`,
+            }<br/><span style="color:#6b7280">${states.join(", ")}${
+              approximate ? "<br/>Edges approximate" : ""
+            }</span></div>`,
             { sticky: true, direction: "top" },
           );
           layer.on({
